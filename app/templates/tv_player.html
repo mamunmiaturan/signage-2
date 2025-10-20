@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Smart TV Player</title>
+<style>
+body { margin:0; background:black; }
+video { width:100%; height:100%; }
+</style>
+</head>
+<body>
+
+<video id="videoPlayer" autoplay muted></video>
+
+<script>
+const urlParams = new URLSearchParams(window.location.search);
+const deviceUuid = urlParams.get('uuid') || 'TV001';
+const apiUrl = `http://127.0.0.1:8000/api/${deviceUuid}/`;
+
+let playlist = [];
+let currentIndex = 0;
+const player = document.getElementById("videoPlayer");
+
+async function fetchPlaylist(){
+    try{
+        const res = await fetch(apiUrl);
+        const data = await res.json();
+        playlist = data.playlist || [];
+        if(playlist.length>0) playVideo(currentIndex);
+    }catch(err){
+        console.error("Fetch playlist failed", err);
+        setTimeout(fetchPlaylist,5000);
+    }
+}
+
+function playVideo(index){
+    if(!playlist || playlist.length===0) return;
+    if(index>=playlist.length) index=0;
+    currentIndex = index;
+    const videoUrl = playlist[index].video.file_url;
+    player.src = videoUrl;
+    player.load();
+    player.play().catch(err=>console.warn("Autoplay blocked",err));
+    player.onended = ()=> playVideo(currentIndex+1);
+}
+
+// WebSocket for real-time control
+const wsScheme = window.location.protocol==="https:"?"wss":"ws";
+const wsUrl = `${wsScheme}://${window.location.host}/ws/tv/`;
+const socket = new WebSocket(wsUrl);
+
+socket.onmessage = (event)=>{
+    const data = JSON.parse(event.data);
+    if(!data.action) return;
+    switch(data.action){
+        case "pause": player.pause(); break;
+        case "play": player.play().catch(err=>console.warn(err)); break;
+        case "skip": playVideo(currentIndex+1); break;
+        case "jump": if(data.time!==undefined) player.currentTime = data.time; break;
+    }
+};
+
+// Start
+fetchPlaylist();
+</script>
+
+</body>
+</html>
